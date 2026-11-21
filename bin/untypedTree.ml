@@ -7,8 +7,8 @@ type t =
   | Identifier of string
   | BinOp of t * Op.t * t
   | VarDecl of t * OT.t * t * t
-  | RecFunc of t * (t * OT.t) * OT.t * t * t
-  | AnonFunc of (t * OT.t) * t
+  | RecFunc of t * (t * OT.t option) * OT.t option * t * t
+  | AnonFunc of (t * OT.t option) * t
   | App of t * t
   | If of t * t * t
 
@@ -23,11 +23,29 @@ let rec pp fmt tree =
     Format.fprintf fmt "@[<hov 2>Var(%a: %a =@ %a@ in@ %a)@]"
       pp name OT.pp typ pp init pp scope
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
-    Format.fprintf fmt "@[<hov 2>RecFun(%a@ (%a:%a):%a@ =@ %a in@ %a)@]"
-      pp name pp arg OT.pp arg_typ OT.pp dest_typ pp body pp scope
+    begin match arg_typ, dest_typ with
+    | Some x, Some y -> 
+      Format.fprintf fmt "@[<hov 2>RecFun(%a@ (%a:%a):%a@ =@ %a in@ %a)@]"
+        pp name pp arg OT.pp x OT.pp y pp body pp scope
+    | None, Some y ->
+      Format.fprintf fmt "@[<hov 2>RecFun(%a@ (%a:Omit):%a@ =@ %a in@ %a)@]"
+        pp name pp arg OT.pp y pp body pp scope
+    | Some x, None ->
+      Format.fprintf fmt "@[<hov 2>RecFun(%a@ (%a:%a):Omit =@ %a in@ %a)@]"
+        pp name pp arg OT.pp x pp body pp scope
+    | None, None ->
+      Format.fprintf fmt "@[<hov 2>RecFun(%a@ (%a:Omit):Omit =@ %a in@ %a)@]"
+        pp name pp arg pp body pp scope
+    end
   | AnonFunc ((arg, arg_typ), body) ->
-    Format.fprintf fmt "@[<hov 2>Fun(%a: %a ->@ %a)@]"
-      pp arg OT.pp arg_typ pp body
+    begin match arg_typ with
+    | Some typ ->
+      Format.fprintf fmt "@[<hov 2>Fun(%a: %a -> %a)@]"
+        pp arg OT.pp typ pp body
+    | None ->
+      Format.fprintf fmt "@[<hov 2>Fun(%a: Omit -> %a)@]"
+        pp arg pp body
+    end
   | App (func, param) ->
     Format.fprintf fmt "@[<hov 2>App(%a@ %a)@]"
       pp func pp param

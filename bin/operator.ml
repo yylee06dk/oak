@@ -3,10 +3,14 @@
   Lives in a separate module since operators are used all around the code
 *)
 type t = 
-  | Plus
-  | Minus
-  | Mult
-  | Div
+  | PlusInt
+  | PlusFloat
+  | MinusInt
+  | MinusFloat
+  | MultInt
+  | MultFloat
+  | DivInt
+  | DivFloat
   | And
   | Or
   | Eq

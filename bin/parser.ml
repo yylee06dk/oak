@@ -30,7 +30,7 @@ let parse_int =
   digits >>| fun s -> Utt.Literal (OV.Int (int_of_string s))
 
 let parse_float =
-  consumed (digits *> char '.' *> digits)
+  consumed (digits *> char '.' *> option "" digits)
   >>| fun s -> Utt.Literal (OV.Float (float_of_string s))
   
 let parse_bool =
@@ -87,20 +87,30 @@ let parse_type =
     spaces *> arrow_type <* spaces
   )
   
+let lift_some = lift (fun x -> Some x)
+
 let arg_pair =
+  let parse_type_opt =
+    trace "DEBUG" @@ char ':' *> spaces *> parse_type <* spaces <* char ')' >>| Option.some
+  in
   lift2 Pair.make
   (spaces *> char '(' *> parse_ident <* spaces)
-  (char ':' *> spaces *> parse_type <* spaces <* char ')')
+  ((option None parse_type_opt) >>= function
+    | None -> char ')' *> return None | Some x -> return (Some x))
 
 let term_operator =
   spaces *> choice 
-    [ char '+' *> return Op.Plus;
-      char '-' *> return Op.Minus; ]
+    [ string "+." *> return Op.PlusFloat;
+      char '+' *> return Op.PlusInt;
+      string "-." *> return Op.MinusFloat;
+      char '-' *> return Op.MinusInt; ]
 
 let factor_operator =
   spaces *> choice 
-    [ char '*' *> return Op.Mult;
-      char '/' *> return Op.Div; ]
+    [ string "*." *> return Op.MultFloat;
+      char '*' *> return Op.MultInt;
+      string "/." *> return Op.DivFloat;
+      char '/' *> return Op.DivInt; ]
 
 let equality_operator =
   spaces *> choice 
@@ -180,8 +190,8 @@ let parse_expr =
       (lift4 (fun name arg_name arg_typ dest_typ body scope -> Utt.RecFunc (name, (arg_name, arg_typ), dest_typ, body, scope))
         (string "let rec" *> spaces *> parse_ident)
         (spaces *> char '(' *> parse_ident)
-        (spaces *> char ':' *> spaces *> parse_type <* spaces <* char ')')
-        (spaces *> char ':' *> spaces *> parse_type)
+        (spaces *> char ':' *> spaces *> option None (lift_some parse_type) <* spaces <* char ')')
+        (spaces *> char ':' *> spaces *> option None (lift_some parse_type))
         <*> (spaces *> char '=' *> expr)
         <*> (spaces *> string "in" *> expr))
     in

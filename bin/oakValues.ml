@@ -34,20 +34,28 @@ and typed_tree =
   
 let do_binOp op left right =
   match op with
-  | Op.Plus -> (match left, right with
+  | Op.PlusInt -> (match left, right with
     | Int l, Int r -> Int (l + r)
+    | _, _ -> failwith "InternalError")
+  | Op.PlusFloat -> (match left, right with
     | Float l, Float r -> Float (l +. r)
     | _, _ -> failwith "InternalError")
-  | Op.Minus -> (match left, right with
+  | Op.MinusInt -> (match left, right with
     | Int l, Int r -> Int (l - r)
+    | _, _ -> failwith "InternalError")
+  | Op.MinusFloat -> (match left, right with
     | Float l, Float r -> Float (l -. r)
     | _, _ -> failwith "InternalError")
-  | Op.Mult -> (match left, right with
+  | Op.MultInt -> (match left, right with
     | Int l, Int r -> Int (l * r)
+    | _, _ -> failwith "InternalError")
+  | Op.MultFloat -> (match left, right with
     | Float l, Float r -> Float (l *. r)
     | _, _ -> failwith "InternalError")
-  | Op.Div -> (match left, right with
+  | Op.DivInt -> (match left, right with
     | Int l, Int r -> Int (l / r)
+    | _, _ -> failwith "InternalError")
+  | Op.DivFloat -> (match left, right with
     | Float l, Float r -> Float (l /. r)
     | _, _ -> failwith "InternalError")
   | Op.And -> (match left, right with

@@ -27,10 +27,14 @@ exception TypeMismatch of string
 
 let operator_types =
   [
-    (Op.Plus, ["int"; "float"]);
-    (Op.Minus, ["int"; "float"]);
-    (Op.Mult, ["int"; "float"]);
-    (Op.Div, ["int"; "float"]);
+    (Op.PlusInt, ["int"]);
+    (Op.MinusInt, ["int"]);
+    (Op.MultInt, ["int"]);
+    (Op.DivInt, ["int"]);
+    (Op.PlusFloat, ["float"]);
+    (Op.MinusFloat, ["float"]);
+    (Op.MultFloat, ["float"]);
+    (Op.DivFloat, ["float"]);
 
     (Op.And, ["bool"]);
     (Op.Or, ["bool"]);
@@ -80,9 +84,13 @@ let rec type_check : Utt.t -> context -> t =
           Check (OT.Bool, Tt.BinOpBool (ltree, op, rtree))
         | _, _-> 
           raise @@ generate_type_mismatch op)
-    | Op.Plus | Op.Minus | Op.Mult | Op.Div ->
+    | Op.PlusInt | Op.MinusInt | Op.MultInt | Op.DivInt ->
       (match ltype, rtype with
         | OT.Int, OT.Int -> Check (OT.Int, Tt.BinOpInt (ltree, op, rtree))
+        | _, _->
+          raise @@ generate_type_mismatch op)
+    | Op.PlusFloat | Op.MinusFloat | Op.MultFloat | Op.DivFloat ->
+      (match ltype, rtype with
         | OT.Float, OT.Float -> Check (OT.Float, Tt.BinOpFloat (ltree, op, rtree))
         | _, _-> 
           raise @@ generate_type_mismatch op)
@@ -121,12 +129,14 @@ let rec type_check : Utt.t -> context -> t =
       ^ OT.show type_note ^ " / "
       ^ Tt.show init_tree)
     else Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree))
-  | RecFunc (name, (arg, arg_type), dest_type, body, scope) ->
+  | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
     let (name_str, arg_name) =
       match name, arg with
       | Identifier i, Identifier a -> (i,a)
       | _ -> failwith "Expected Identifier in rec fun"
     in
+    let arg_type = match arg_typ with | Some x -> x | None -> OT.gen_var () in
+    let dest_type = match dest_typ with | Some x -> x | None -> OT.gen_var () in
     let func_type = OT.Arrow (arg_type, dest_type) in
     let scope_context =
       Context.add name_str func_type context
@@ -144,11 +154,12 @@ let rec type_check : Utt.t -> context -> t =
     else Check (scope_type , Tt.RecFuncCheck (name_str, arg_name, body_tree, scope_tree))
 
   | AnonFunc (arg, body) ->
-    let (arg_name, arg_type) =
+    let (arg_name, arg_typ) =
       match fst arg with
       | Identifier i -> (i, snd arg)
       | _ -> failwith "Expected Identifier in anon fun"
     in
+    let arg_type = match arg_typ with | Some x -> x | None -> OT.gen_var () in
     let new_context =
       Context.add arg_name arg_type context
     in

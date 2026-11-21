@@ -10,8 +10,8 @@ type t =
   | Identifier of string
   | BinOp of t * Op.t * t
   | VarDecl of t * OT.t * t * t
-  | RecFunc of t * (t * OT.t) * OT.t * t * t
-  | AnonFunc of (t * OT.t) * t
+  | RecFunc of t * (t * OT.t option) * OT.t option * t * t
+  | AnonFunc of (t * OT.t option) * t
   | App of t * t
   | If of t * t * t
 
