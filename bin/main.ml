@@ -17,12 +17,13 @@ let print_tt tree =
 let run_line line =
   match Angstrom.(parse_string ~consume:All Parser.parse_expr line) with
   | Result.Ok utt ->
-    TC.(match type_check (tee print_utt utt) TC.Context.empty with
-    | Check (res_type, tree) ->
+    TC.(match type_check (tee print_utt utt) TC.Context.empty [] with
+    | (Check (res_typ, tree), constraints) ->
+      let res_type = TI.type_infer constraints res_typ in
       print_string "Type: ";
       print_endline (OT.show res_type);
       print_tt tree;
-      Printf.printf "%s\n" (OakValues.show @@ Interpreter.interp tree (ref Interpreter.Env.empty))
+      Printf.printf "%s\n" (OakValues.show @@ Interpreter.interp tree (ref Interpreter.Env.empty)) 
     | exception TC.TypeMismatch str ->
       print_endline str
     | exception Failure str ->
