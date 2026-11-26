@@ -17,7 +17,7 @@ let rec pp fmt typ =
   | String -> Format.fprintf fmt "String"
   | Arrow (src, dest) ->
     Format.fprintf fmt "@[<hov>";
-    Format.fprintf fmt "%a -> %a"
+    Format.fprintf fmt "(%a -> %a)"
       pp src pp dest);
     Format.fprintf fmt "@]"
       

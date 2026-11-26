@@ -62,23 +62,8 @@ let rec unify con list =
   | lt, rt -> if lt = rt then list else raise @@ InferError "Two different primitive types marked as equal"
   
 let type_infer constraint_list target_type =
-  print_string "DEBUGGGG: { ";
-  List.iter (fun elm -> print_string (show elm); print_char ' ') constraint_list; print_endline "}";
   let refined_list = List.fold_left (fun dict con -> 
-    print_newline ();
-    print_string "debug_unify_step: ";
-    print_string "Cur constraint: "; print_endline (show con);
-    print_string "Cur List: { ";
-    List.iter (fun elm -> print_string (show elm); print_char ' ') dict; print_endline "}";
-    print_newline ();
-
     unify con dict (* upgraded dictionary *)
     ) [] constraint_list
   in
-  print_endline "Debug: Refined Constraints:";
-  print_string "{ ";
-  List.iter (fun elm -> print_string (show elm); print_char ' ') refined_list;
-  print_endline "}";
-  
-  print_endline (OT.show target_type);
   resolve target_type refined_list

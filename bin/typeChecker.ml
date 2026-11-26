@@ -183,9 +183,16 @@ let rec type_check =
     let (Check (scope_type, scope_tree), sc) =
       type_check scope scope_context bc
     in
-    if body_type <> dest_type then raise @@ TypeMismatch "rec fun's type annotation doesn't match the actual type."
-    else (Check (scope_type , Tt.RecFuncCheck (name_str, arg_name, body_tree, scope_tree)), sc)
-
+    let res = Check (scope_type, Tt.RecFuncCheck (name_str, arg_name, body_tree, scope_tree)) in
+    begin match body_type, dest_type with
+    | Var _, Var _ -> (res, mark_one dest_type body_type sc)
+    | Var _, _ -> (res, mark_one dest_type body_type sc)
+    | _, Var _ -> (res, mark_one body_type dest_type sc)
+    | _, _ -> 
+      if body_type <> dest_type then raise @@ 
+        TypeMismatch ("rec fun's type annotation doesn't match the actual type." ^ "\n"^ "Body: " ^ OT.show body_type ^ "\nDest: " ^ OT.show dest_type)
+      else (res, sc)
+    end
   | AnonFunc (arg, body) ->
     let (arg_name, arg_typ) =
       match fst arg with
