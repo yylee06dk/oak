@@ -9,11 +9,12 @@ type t =
   | Literal of OV.t
   | Identifier of string
   | BinOp of t * Op.t * t
-  | VarDecl of t * OT.t * t * t
+  | VarDecl of t * OT.t option * t * t
   | RecFunc of t * (t * OT.t option) * OT.t option * t * t
   | AnonFunc of (t * OT.t option) * t
   | App of t * t
   | If of t * t * t
+  | Print of t
 
 val pp : Format.formatter -> t -> unit
 

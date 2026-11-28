@@ -13,6 +13,7 @@ type t = OakValues.typed_tree =
   | AnonFuncCheck of string * t
   | AppCheck of t * t
   | IfCheck of t * t * t
+  | PrintCheck of t
 
 val pp : Format.formatter -> t -> unit
 

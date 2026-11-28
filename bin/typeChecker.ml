@@ -94,8 +94,8 @@ let rec type_check =
           (res, rc)
         | OT.Var _ as typ, OT.Bool | OT.Bool, (OT.Var _ as typ) ->
           (res, mark_one OT.Bool typ rc)
-        | OT.Var _ as ltyp, (OT.Var _ as rtyp) ->
-          (res, mark_two OT.Bool ltyp rtyp rc)
+        | OT.Var _, OT.Var _ ->
+          (res, mark_two OT.Bool ltype rtype rc)
         | _, _-> 
           raise @@ generate_type_mismatch op)
     | Op.PlusInt | Op.MinusInt | Op.MultInt | Op.DivInt ->
@@ -144,23 +144,33 @@ let rec type_check =
         | _, _ ->
           raise @@ generate_type_mismatch op)
     end
-  | VarDecl (name, type_note, init_val, scope) ->
+  | VarDecl (name, typ_note, init_val, scope) ->
     let name_string = 
       match name with | Utt.Identifier s -> s | _ -> failwith "Expected Identifier" 
     in
     let (Check (init_type, init_tree), ic) = type_check init_val context constraints in
-    (* When we omit type notations here, we can come back and deal with them truly *)
-    if init_type <> type_note then failwith 
+    let type_note = match typ_note with | Some x -> x | None -> OT.gen_var () in
+    let new_constraint = match init_type, type_note with
+    | OT.Var _, _ -> mark_one type_note init_type ic
+    | OT.Arrow _, OT.Var _ | OT.Scheme _, OT.Var _ -> mark_one init_type type_note ic
+    | _, OT.Var _ -> mark_one init_type type_note ic
+    | OT.Arrow (ls, ld), OT.Arrow (rs, rd) -> 
+      mark_one rd ld (mark_one rs ls ic)
+    | OT.Arrow _, OT.Scheme _ -> assert false (* Impossible for now..*)
+    | OT.Scheme _, OT.Arrow _ -> assert false (* Impossible for now..*)
+    | OT.Scheme _, OT.Scheme _ -> assert false (* Impossible for now..*)
+    | _, _ -> if init_type <> type_note then failwith 
       ("Given value different from annotated type: " 
       ^ OT.show init_type ^ " / "
       ^ OT.show type_note ^ " / "
       ^ Tt.show init_tree)
-    else 
-      let new_context =
-        Context.add name_string type_note context
-      in
-      let (Check (scope_type, scope_tree), sc) = type_check scope new_context ic in
-      (Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree)), sc)
+      else ic
+    in
+    let new_context =
+      Context.add name_string type_note context
+    in
+    let (Check (scope_type, scope_tree), sc) = type_check scope new_context new_constraint in
+    (Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree)), sc)
 
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
     let (name_str, arg_name) =
@@ -170,6 +180,7 @@ let rec type_check =
     in
     let arg_type = match arg_typ with | Some x -> x | None -> OT.gen_var () in
     let dest_type = match dest_typ with | Some x -> x | None -> OT.gen_var () in
+    (* How should let poly work with recursive functions? *)
     let func_type = OT.Arrow (arg_type, dest_type) in
     let scope_context =
       Context.add name_str func_type context
@@ -207,7 +218,9 @@ let rec type_check =
       type_check body new_context constraints
     in
     let func_type =
-      OT.Arrow (arg_type, body_type)
+      match arg_type with
+      | Var n -> OT.Scheme (n, OT.Arrow (arg_type, body_type))
+      | _ -> OT.Arrow (arg_type, body_type)
     in
     (Check (func_type, Tt.AnonFuncCheck (arg_name, body_tree)), bc)
   | App (f, param) ->
@@ -224,6 +237,8 @@ let rec type_check =
         (mark_one (OT.Arrow (param_type, dest_type)) typ pc, dest_type)
       | OT.Arrow (src, dst) ->
         (mark_one src param_type pc, dst)
+      | OT.Scheme (n, OT.Arrow (src, dst)) ->
+        (pc, dst)
       | _ -> raise (TypeMismatch "Function type mismatch")
     in
     (Check (res_type, Tt.AppCheck (func_tree, param_tree)), constraint_arg)
@@ -251,3 +266,6 @@ let rec type_check =
         | _, _ -> raise @@ TypeMismatch "If's both branch should have same types"
       in
       (Check (tb_type, IfCheck (cond_tree, tb_tree, fb_tree)), branch_constraint)
+  | Print exp ->
+    let (Check (_, exp_tree), ec) = type_check exp context constraints in
+    (Check (OT.Int, PrintCheck (exp_tree)), ec)

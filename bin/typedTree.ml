@@ -13,6 +13,7 @@ type t = OakValues.typed_tree =
   | AnonFuncCheck of string * t
   | AppCheck of t * t
   | IfCheck of t * t * t
+  | PrintCheck of t
 
 let rec pp fmt tree =
   match tree with
@@ -38,6 +39,8 @@ let rec pp fmt tree =
   | IfCheck (cond, tb, fb) ->
     Format.fprintf fmt "@[<hov 2>If(%a)@ then (%a)@ else (%a)@]"
       pp cond pp tb pp fb
+  | PrintCheck expr ->
+    Format.fprintf fmt "@[<hov 2>Print(%a)@]" pp expr
 
 let show tree =
   Format.asprintf "%a" pp tree

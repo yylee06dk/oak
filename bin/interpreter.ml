@@ -52,3 +52,12 @@ let rec interp = fun tree env ->
     | OV.Bool false -> interp fb env
     | _ -> raise InternalTCErr
     end
+  | Tt.PrintCheck exp ->
+    begin match interp exp env with
+    | OV.Int n -> print_string "PRINT: "; print_int n; print_newline (); OV.Int 0
+    | OV.Float n -> print_string "PRINT: "; print_float n; print_newline (); OV.Int 0
+    | OV.Bool b -> print_string "PRINT: "; print_string (string_of_bool b); print_newline (); OV.Int 0
+    | OV.Char c -> print_string "PRINT: "; print_char c; print_newline (); OV.Int 0
+    | OV.String s -> print_string "PRINT: "; print_string s; print_newline (); OV.Int 0
+    | OV.Closure _ -> print_string "PRINT: "; print_string "<fun>"; print_newline (); OV.Int 0
+    end

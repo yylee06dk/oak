@@ -6,6 +6,12 @@ type t =
   
 exception InferError of string
 
+let print_constraints constraints_list =
+  print_endline "Constraints: {";
+  List.iter (fun constraint_ ->
+    Printf.printf "  %s\n" (show constraint_)) constraints_list;
+  print_endline "}"
+
 let rec find_opt_srceq target list =
   List.find_opt (fun cur ->
     let Equality (src, dst) = cur in
@@ -13,6 +19,8 @@ let rec find_opt_srceq target list =
  
 let rec occurs lt rt =
   match lt, rt with
+  | OT.Var n, OT.Scheme (m, atyp) -> 
+    occurs lt atyp
   | OT.Var _, OT.Arrow (src, dest) -> 
     (occurs lt src) || (occurs lt dest)
   | OT.Var _, OT.Int | OT.Var _, OT.Float | OT.Var _, OT.Bool
@@ -59,11 +67,17 @@ let rec unify con list =
     if ldst <> rdst then unify (Equality (ldst, rdst)) temp_list
     else temp_list
   | OT.Arrow _, _ -> raise @@ InferError "Arrow type marked equal to primitive type"
-  | lt, rt -> if lt = rt then list else raise @@ InferError "Two different primitive types marked as equal"
+  | OT.Scheme _, _ | _, OT.Scheme _ -> list
+  | lt, rt -> if lt = rt then list else raise @@ 
+    InferError ("Two different primitive types marked as equal" ^ " / " ^ OT.show lt ^ " / " ^ OT.show rt)
   
 let type_infer constraint_list target_type =
+  print_constraints constraint_list;
+  print_endline ("PRINT" ^ OT.show target_type);
   let refined_list = List.fold_left (fun dict con -> 
+    print_constraints dict;
+    print_endline @@ show con;
     unify con dict (* upgraded dictionary *)
-    ) [] constraint_list
+    ) [] (List.rev constraint_list)
   in
   resolve target_type refined_list

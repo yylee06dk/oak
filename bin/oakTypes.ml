@@ -6,6 +6,7 @@ type t =
   | Char
   | String
   | Arrow of t * t
+  | Scheme of int * t
 
 let rec pp fmt typ =
   (match typ with
@@ -18,8 +19,9 @@ let rec pp fmt typ =
   | Arrow (src, dest) ->
     Format.fprintf fmt "@[<hov>";
     Format.fprintf fmt "(%a -> %a)"
-      pp src pp dest);
+      pp src pp dest;
     Format.fprintf fmt "@]"
+  | Scheme (n, typ) -> Format.fprintf fmt "forall.(%d) %a" n pp typ)
       
 let show typ =
   Format.asprintf "%a" pp typ

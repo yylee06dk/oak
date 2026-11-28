@@ -29,6 +29,7 @@ and typed_tree =
   | AnonFuncCheck of string * typed_tree
   | AppCheck of typed_tree * typed_tree
   | IfCheck of typed_tree * typed_tree * typed_tree
+  | PrintCheck of typed_tree
   [@@deriving show {with_path = false}]
 
   

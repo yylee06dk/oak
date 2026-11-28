@@ -55,7 +55,7 @@ let parse_ident =
     satisfy ident_start *> skip_while ident_continue
   ) >>= fun name ->
     match name with
-    | "let" | "fun" | "in" | "true" | "false" | "and" | "or" | "if" | "then" | "else"
+    | "let" | "fun" | "in" | "true" | "false" | "and" | "or" | "if" | "then" | "else" | "print"
     -> fail ""
     | _ -> return @@ Utt.Identifier name
 
@@ -151,8 +151,13 @@ let parse_expr =
         (many1 @@ (spaces *> atom))
       <|> atom
     in
+    let print_expr =
+      trace "print" @@
+        lift (fun exp -> Utt.Print exp)
+        (string "print" *> spaces *> atom)
+    in
     let factor = 
-      trace "factor" @@ chain_left app factor_operator
+      trace "factor" @@ chain_left (print_expr <|> app) factor_operator
     in
     let term =
       trace "term" @@ chain_left factor term_operator
@@ -183,16 +188,16 @@ let parse_expr =
       trace "let_expr" @@ 
       lift4 (fun name type_note value scope -> Utt.VarDecl (name, type_note, value, scope)) 
         (string "let" *> spaces *> parse_ident <* spaces)
-        (char ':' *> spaces *> parse_type <* spaces)
+        ((char ':' *> spaces *> parse_type <* spaces >>| Option.some) 
+          <|> spaces *> return Option.none)
         (char '=' *> expr <* string "in")
         (expr)
       <|>
-      (lift4 (fun name arg_name arg_typ dest_typ body scope -> Utt.RecFunc (name, (arg_name, arg_typ), dest_typ, body, scope))
+      (lift4 (fun name arg_pair dest_type body scope -> Utt.RecFunc (name, arg_pair, dest_type, body, scope))
         (string "let rec" *> spaces *> parse_ident)
-        (spaces *> char '(' *> parse_ident)
-        (spaces *> char ':' *> spaces *> option None (lift_some parse_type) <* spaces <* char ')')
-        (spaces *> char ':' *> spaces *> option None (lift_some parse_type))
-        <*> (spaces *> char '=' *> expr)
+        arg_pair
+        (spaces *> option None (lift_some (char ':' *> spaces *> parse_type)))
+        (spaces *> char '=' *> expr)
         <*> (spaces *> string "in" *> expr))
     in
     let fun_expr =

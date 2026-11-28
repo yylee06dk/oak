@@ -6,11 +6,12 @@ type t =
   | Literal of OV.t
   | Identifier of string
   | BinOp of t * Op.t * t
-  | VarDecl of t * OT.t * t * t
+  | VarDecl of t * OT.t option * t * t
   | RecFunc of t * (t * OT.t option) * OT.t option * t * t
   | AnonFunc of (t * OT.t option) * t
   | App of t * t
   | If of t * t * t
+  | Print of t
 
 let rec pp fmt tree =
   match tree with
@@ -20,8 +21,14 @@ let rec pp fmt tree =
     Format.fprintf fmt "@[<hov 2>Bin(%a@ %a@ %a)@]"
       pp l Op.pp op pp r
   | VarDecl (name, typ, init, scope) ->
-    Format.fprintf fmt "@[<hov 2>Var(%a: %a =@ %a@ in@ %a)@]"
-      pp name OT.pp typ pp init pp scope
+    begin match typ with
+    | Some typ ->
+      Format.fprintf fmt "@[<hov 2>Var(%a: %a =@ %a@ in@ %a)@]"
+        pp name OT.pp typ pp init pp scope
+    | None ->
+      Format.fprintf fmt "@[<hov 2>Var(%a: Omit =@ %a@ in@ %a)@]"
+        pp name pp init pp scope
+    end
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
     begin match arg_typ, dest_typ with
     | Some x, Some y -> 
@@ -52,6 +59,8 @@ let rec pp fmt tree =
   | If (cond, tb, fb) ->
     Format.fprintf fmt "@[<hov 2>If(%a)@ then (%a)@ else (%a)@]"
       pp cond pp tb pp fb
+  | Print expr ->
+    Format.fprintf fmt "@[<hov 2>Print(%a)@]" pp expr
   
 let show tree =
   Format.asprintf "%a" pp tree
