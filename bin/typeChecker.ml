@@ -193,7 +193,9 @@ let rec type_check =
       match name with | Utt.Identifier s -> s | _ -> failwith "Expected Identifier" 
     in
     let (Check (init_typ, init_tree), ic) = type_check init_val context constraints in
-    let init_type = match init_typ with
+    let temp_unify = TI.unify_list ic in
+    print_endline (OT.show init_typ);
+    let init_type = match TI.resolve init_typ temp_unify with
       | OT.Var _ -> assert false (* Seems impossible for now. *)
       | OT.Arrow _ ->
         let free_list = get_free init_typ in
@@ -214,7 +216,7 @@ let rec type_check =
     let new_context =
       Context.add name_string type_note context
     in
-    let (Check (scope_type, scope_tree), sc) = type_check scope new_context ic in
+    let (Check (scope_type, scope_tree), sc) = type_check scope new_context temp_unify in
     (Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree)), sc)
 
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
@@ -279,7 +281,8 @@ let rec type_check =
       | OT.Arrow (src, dst) ->
         (mark_one src ptyp acc, dst)
       | OT.Scheme (n, atyp) ->
-        let resolve_typ = resolve_scheme atyp n ptyp in
+        print_endline @@ "app" ^ OT.show atyp;
+        let resolve_typ = resolve_scheme ftyp n (OT.gen_var ()) in
         get_dest_type resolve_typ ptyp acc
       | _ -> raise (TypeMismatch "Function type mismatch")
     in

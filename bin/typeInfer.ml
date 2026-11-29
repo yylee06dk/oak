@@ -31,19 +31,13 @@ let rec occurs lt rt =
 
 
 let rec resolve typ list =
-  let single_step_resolve typ list = 
-    match find_opt_srceq typ list with
-    | Some (Equality (src, dst)) -> dst
+  match typ with
+  | OT.Var _ ->
+    begin match find_opt_srceq typ list with
+    | Some (Equality (s,d)) -> resolve d list
     | None -> typ
-  in
-  let new_typ = 
-    match typ with
-    | OT.Var _ -> single_step_resolve typ list
-    | OT.Arrow (s, d) -> 
-      OT.Arrow (resolve s list, resolve d list)
-    | _ -> typ
-  in
-  if typ = new_typ then new_typ else resolve new_typ list
+    end
+  | _ -> typ
 
 
 (* The output list becomes a better refined version of constraints 
@@ -70,14 +64,14 @@ let rec unify con list =
   | OT.Scheme _, _ | _, OT.Scheme _ -> list
   | lt, rt -> if lt = rt then list else raise @@ 
     InferError ("Two different primitive types marked as equal" ^ " / " ^ OT.show lt ^ " / " ^ OT.show rt)
+    
+let unify_list constraint_list =
+  List.fold_left (fun dict con ->
+    unify con dict) [] (List.rev constraint_list)
   
 let type_infer constraint_list target_type =
   print_constraints constraint_list;
   print_endline ("PRINT" ^ OT.show target_type);
-  let refined_list = List.fold_left (fun dict con -> 
-    print_constraints dict;
-    print_endline @@ show con;
-    unify con dict (* upgraded dictionary *)
-    ) [] (List.rev constraint_list)
+  let refined_list = unify_list constraint_list
   in
   resolve target_type refined_list
