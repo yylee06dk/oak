@@ -22,7 +22,7 @@ let run_line line =
       let res_type = TI.type_infer constraints res_typ in
       print_string "Type: ";
       print_endline (OT.show res_type);
-      print_tt tree;
+      (*print_tt tree;*)
       Printf.printf "%s\n" (OakValues.show @@ Interpreter.interp tree (ref Interpreter.Env.empty)) 
     | exception TC.TypeMismatch str ->
       print_endline str

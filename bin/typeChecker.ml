@@ -65,6 +65,50 @@ let mark_two typ ltype rtype constraints =
   if typ = rtype then constraints
   else TI.Equality (rtype, typ) :: temp_con
 
+let get_free typ =
+  let rec helper target_typ bdd free = 
+    match target_typ with
+    | OT.Var n -> List.find_opt (fun x -> x = n) bdd |> (function Some x -> free | None -> n :: free)
+    | OT.Arrow (s,d) -> 
+      let searched_dest = helper d bdd free in
+      List.fold_left (fun acc elm -> 
+        List.find_opt (fun x -> x = elm) searched_dest 
+        |> (function Some x -> acc | None -> elm :: acc)) searched_dest @@ helper s bdd []
+    | OT.Scheme (n, atyp) ->
+      helper atyp (n :: bdd) free
+    | _ -> free
+  in
+  helper typ [] [] 
+
+let fresh_scheme typ =
+  let rec helper target_typ change_list =
+    match target_typ with
+    | OT.Scheme (old_num, atyp) ->
+      let new_num = (function OT.Var n -> n | _ -> assert false) @@ OT.gen_var () in
+      let new_cl = (old_num, new_num) :: change_list in
+
+      OT.Scheme (new_num, helper atyp new_cl)
+    | OT.Var n -> 
+      begin match List.assoc_opt n change_list with
+      | Some x -> OT.Var x
+      | None -> target_typ
+      end
+    | OT.Arrow (s,d) ->
+      OT.Arrow (helper s change_list, helper d change_list)
+    | _ -> target_typ
+  in
+  helper typ []
+  
+let rec resolve_scheme typ num sub_typ =
+  match typ with
+  | OT.Var n -> if n = num then sub_typ else typ
+  | OT.Arrow (s,d) -> 
+    OT.Arrow (resolve_scheme s num sub_typ, resolve_scheme d num sub_typ)
+  | OT.Scheme (n, atyp) ->
+    if n = num then resolve_scheme atyp num sub_typ
+    else OT.Scheme (n, resolve_scheme atyp num sub_typ)
+  | _ -> typ
+
 (* Traverses the tree to check type correctness *)
 let rec type_check =
   fun utt context constraints -> let open Utt in
@@ -148,28 +192,29 @@ let rec type_check =
     let name_string = 
       match name with | Utt.Identifier s -> s | _ -> failwith "Expected Identifier" 
     in
-    let (Check (init_type, init_tree), ic) = type_check init_val context constraints in
-    let type_note = match typ_note with | Some x -> x | None -> OT.gen_var () in
-    let new_constraint = match init_type, type_note with
-    | OT.Var _, _ -> mark_one type_note init_type ic
-    | OT.Arrow _, OT.Var _ | OT.Scheme _, OT.Var _ -> mark_one init_type type_note ic
-    | _, OT.Var _ -> mark_one init_type type_note ic
-    | OT.Arrow (ls, ld), OT.Arrow (rs, rd) -> 
-      mark_one rd ld (mark_one rs ls ic)
-    | OT.Arrow _, OT.Scheme _ -> assert false (* Impossible for now..*)
-    | OT.Scheme _, OT.Arrow _ -> assert false (* Impossible for now..*)
-    | OT.Scheme _, OT.Scheme _ -> assert false (* Impossible for now..*)
-    | _, _ -> if init_type <> type_note then failwith 
-      ("Given value different from annotated type: " 
-      ^ OT.show init_type ^ " / "
-      ^ OT.show type_note ^ " / "
-      ^ Tt.show init_tree)
-      else ic
+    let (Check (init_typ, init_tree), ic) = type_check init_val context constraints in
+    let init_type = match init_typ with
+      | OT.Var _ -> assert false (* Seems impossible for now. *)
+      | OT.Arrow _ ->
+        let free_list = get_free init_typ in
+
+        print_newline ();
+        print_endline (OT.show init_typ);
+        print_newline ();
+        List.iter (fun elm -> print_int elm; print_char ' ') free_list;
+        print_newline ();
+        List.fold_left (fun typ num -> OT.Scheme (num, typ)) init_typ free_list
+        |> (fun x -> print_endline (OT.show x); x)
+
+      | OT.Scheme _ ->
+        fresh_scheme init_typ
+      | _ -> init_typ
     in
+    let type_note = match typ_note with | Some x -> x | None -> init_type in
     let new_context =
       Context.add name_string type_note context
     in
-    let (Check (scope_type, scope_tree), sc) = type_check scope new_context new_constraint in
+    let (Check (scope_type, scope_tree), sc) = type_check scope new_context ic in
     (Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree)), sc)
 
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
@@ -217,11 +262,7 @@ let rec type_check =
     let (Check (body_type, body_tree), bc) =
       type_check body new_context constraints
     in
-    let func_type =
-      match arg_type with
-      | Var n -> OT.Scheme (n, OT.Arrow (arg_type, body_type))
-      | _ -> OT.Arrow (arg_type, body_type)
-    in
+    let func_type = OT.Arrow (arg_type, body_type) in
     (Check (func_type, Tt.AnonFuncCheck (arg_name, body_tree)), bc)
   | App (f, param) ->
     let (Check (func_type, func_tree), fc) =
@@ -230,18 +271,20 @@ let rec type_check =
     let (Check (param_type, param_tree), pc) =
       type_check param context fc
     in
-    let (constraint_arg, res_type) =
-      match func_type with
-      | Var _ as typ -> 
-        let dest_type = OT.gen_var () in
-        (mark_one (OT.Arrow (param_type, dest_type)) typ pc, dest_type)
+    let rec get_dest_type ftyp ptyp acc =
+      match ftyp with
+      | OT.Var _ -> 
+        let dtyp = OT.gen_var () in
+        (mark_one (OT.Arrow (ptyp, dtyp)) ftyp acc, dtyp)
       | OT.Arrow (src, dst) ->
-        (mark_one src param_type pc, dst)
-      | OT.Scheme (n, OT.Arrow (src, dst)) ->
-        (pc, dst)
+        (mark_one src ptyp acc, dst)
+      | OT.Scheme (n, atyp) ->
+        let resolve_typ = resolve_scheme atyp n ptyp in
+        get_dest_type resolve_typ ptyp acc
       | _ -> raise (TypeMismatch "Function type mismatch")
     in
-    (Check (res_type, Tt.AppCheck (func_tree, param_tree)), constraint_arg)
+    let (new_constraint, res_type) = get_dest_type func_type param_type pc in
+    (Check (res_type, Tt.AppCheck (func_tree, param_tree)), new_constraint)
   | If (cond, tb, fb) ->
     let (Check (cond_type, cond_tree), cc) =
       type_check cond context constraints
