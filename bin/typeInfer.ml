@@ -6,8 +6,8 @@ type t =
   
 exception InferError of string
 
-let print_constraints constraints_list =
-  print_endline "Constraints: {";
+let print_constraints name constraints_list =
+  print_string name; print_endline " Constraints: {";
   List.iter (fun constraint_ ->
     Printf.printf "  %s\n" (show constraint_)) constraints_list;
   print_endline "}"
@@ -36,6 +36,13 @@ let rec resolve typ list =
     begin match find_opt_srceq typ list with
     | Some (Equality (s,d)) -> resolve d list
     | None -> typ
+    end
+  | OT.Arrow (s,d) ->
+    OT.Arrow (resolve s list, resolve d list)
+  | OT.Scheme (n, atyp) ->
+    begin match find_opt_srceq (OT.Var n) list with
+    | Some _ -> resolve atyp list (* you sure? *)
+    | None -> OT.Scheme (n, resolve atyp list)
     end
   | _ -> typ
 
@@ -67,11 +74,11 @@ let rec unify con list =
     
 let unify_list constraint_list =
   List.fold_left (fun dict con ->
-    unify con dict) [] (List.rev constraint_list)
+    unify con dict
+    ) [] (List.rev constraint_list)
   
 let type_infer constraint_list target_type =
-  print_constraints constraint_list;
-  print_endline ("PRINT" ^ OT.show target_type);
-  let refined_list = unify_list constraint_list
-  in
+  print_constraints "HI" constraint_list;
+  let refined_list = unify_list constraint_list in
+  print_endline "refined_list: "; print_constraints "infer" refined_list;
   resolve target_type refined_list

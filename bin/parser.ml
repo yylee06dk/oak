@@ -4,7 +4,7 @@ module Op = Operator
 module OV = OakValues
 module OT = OakTypes
 
-let debug_mode = true
+let debug_mode = false
 
 (* Debugging facilities *)
 let check_state label =
