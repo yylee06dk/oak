@@ -41,7 +41,7 @@ let rec resolve typ list =
     OT.Arrow (resolve s list, resolve d list)
   | OT.Scheme (n, atyp) ->
     begin match find_opt_srceq (OT.Var n) list with
-    | Some _ -> resolve atyp list (* you sure? *)
+    | Some _ -> assert false
     | None -> OT.Scheme (n, resolve atyp list)
     end
   | _ -> typ

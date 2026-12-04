@@ -111,15 +111,24 @@ let fresh_scheme typ =
   in
   helper typ []
   
-let rec resolve_scheme typ num sub_typ =
-  match typ with
-  | OT.Var n -> if n = num then sub_typ else typ
-  | OT.Arrow (s,d) -> 
-    OT.Arrow (resolve_scheme s num sub_typ, resolve_scheme d num sub_typ)
-  | OT.Scheme (n, atyp) ->
-    if n = num then resolve_scheme atyp num sub_typ
-    else OT.Scheme (n, resolve_scheme atyp num sub_typ)
-  | _ -> typ
+let resolve_scheme typ =
+  let rec helper typ list = 
+    match typ with
+    | OT.Scheme (n, atyp) ->
+      let new_num = match OT.gen_var () with | OT.Var n -> n | _ -> assert false in
+      helper atyp @@ (n, new_num) :: list
+    | OT.Var n ->
+      List.assoc_opt n list
+      |> (function Some x -> OT.Var x | None -> typ)
+    | OT.Arrow (s,d) ->
+      OT.Arrow (helper s list, helper d list)
+    | _ -> typ
+  in
+  helper typ []
+
+
+let rec resolve_context ctxt list =
+  Context.map (fun typ -> TI.resolve typ list) ctxt
 
 (* Traverses the tree to check type correctness *)
 let rec type_check =
@@ -136,7 +145,8 @@ let rec type_check =
   | Identifier i ->
     Context.iter (fun k v -> print_string k; print_string ": "; print_endline @@ OT.show v) context;
     let type_found = match Context.find_opt i context with
-      | Some x -> x
+      | Some x ->
+        resolve_scheme x
       | None -> failwith @@ "Unbounded variable: " ^ i ^ " in " ^ Context.show context
     in  
     (Check (type_found, Tt.Identifier i), constraints)
@@ -206,35 +216,33 @@ let rec type_check =
       match name with | Utt.Identifier s -> s | _ -> failwith "Expected Identifier" 
     in
     let (Check (init_typ, init_tree), ic) = type_check init_val context constraints in
-    let temp_unify = TI.unify_list ic in
-    let resolved_type = TI.resolve init_typ temp_unify in
-    let init_type = match resolved_type with
-      | OT.Var _ as typ -> typ
-      | OT.Arrow _ as typ ->
-        let free_typ_list = get_free_typ typ in
-        let free_ctxt_list = get_free_ctxt context in
-        let generalize_list = List.filter (fun elm -> match List.find_opt (fun x -> x = elm) free_ctxt_list with
-          | Some x -> false | None -> true) free_typ_list
-        in
-        print_endline "var_decl_freetyp: "; 
-        List.iter (fun x -> print_int x; print_char ' ') free_typ_list;
-        print_newline ();
-        print_endline "var_decl_freectxt: "; 
-        List.iter (fun x -> print_int x; print_char ' ') free_ctxt_list;
-        
-        List.fold_left (fun typ num -> OT.Scheme (num, typ)) typ generalize_list
-        |> (fun x -> print_string "Generalized to: "; print_endline @@ OT.show x; x)
-      | OT.Scheme _ ->
-        fresh_scheme init_typ
-      | _ -> init_typ
+    let temp_uc = TI.unify_list ic in
+    let resolved_type = TI.resolve init_typ temp_uc in
+    let resolved_ctxt = resolve_context context temp_uc in
+    let (init_type, nc) = match typ_note with
+    | Some type_note ->
+      begin match resolved_type with
+      | Var _ ->
+        let new_constraint = mark_one type_note resolved_type temp_uc in
+        (type_note, new_constraint)
+      | Arrow _ ->
+        assert false (* TODO: Make a recursive function that collects constraints when needed and checks equality.*)
+      | Scheme _ ->
+        assert false (* TODO: First would need to add the feature to have explicit type notations for polytypes, and then deal with constraint collection*)
+      | _ -> if type_note = resolved_type then (type_note,  temp_uc) else raise @@ TypeMismatch "Type note unmatches init values type"
+      end
+    | None -> 
+      let free_typ_list = get_free_typ resolved_type in
+      let free_ctxt_list = get_free_ctxt resolved_ctxt in
+      let generalize_list = List.filter (fun elm -> match List.find_opt (fun x -> x = elm) free_ctxt_list with
+        | Some x -> false | None -> true) free_typ_list
+      in
+      (List.fold_left (fun typ num -> OT.Scheme (num, typ)) resolved_type generalize_list, temp_uc)
     in
-    let type_note = match typ_note with 
-      | Some x -> if init_type = x then x else raise @@ TypeMismatch "Init value's type and type annotation mismatch" 
-      | None -> init_type in
     let new_context =
-      Context.add name_string type_note context
+      Context.add name_string init_type context
     in
-    let (Check (scope_type, scope_tree), sc) = type_check scope new_context temp_unify in
+    let (Check (scope_type, scope_tree), sc) = type_check scope new_context nc in
     (Check (scope_type, Tt.VarDeclCheck (name_string, init_tree, scope_tree)), sc)
 
   | RecFunc (name, (arg, arg_typ), dest_typ, body, scope) ->
@@ -299,8 +307,7 @@ let rec type_check =
       | OT.Arrow (src, dst) ->
         (mark_one src ptyp acc, dst)
       | OT.Scheme (n, atyp) ->
-        let sub_typ = OT.gen_var () in
-        let resolve_typ = resolve_scheme ftyp n sub_typ in
+        let resolve_typ = resolve_scheme ftyp in (* Instantiation! *)
         get_dest_type resolve_typ ptyp acc
       | _ -> raise (TypeMismatch "Function type mismatch")
     in
