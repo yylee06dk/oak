@@ -141,15 +141,15 @@ let parse_expr =
     let group = char '(' *> expr <* char ')' in
     let atom = trace "atom" @@ group <|> parse_literal in
     let app =
-      let build_appchain func params = 
-        List.fold_left (fun f param -> Utt.App (f, param))
-          func params
+      let build_appchain params = 
+        if List.length params == 1 then List.hd params
+        else
+          List.fold_left (fun f param -> Utt.App (f, param))
+            (List.hd params) (List.tl params)
       in
       trace "app" @@
-        lift2 (fun f params -> build_appchain f params)
-        (spaces *> atom)
-        (many1 @@ (spaces *> atom))
-      <|> atom
+        lift build_appchain
+        (many1 @@ spaces *> atom)
     in
     let print_expr =
       trace "print" @@

@@ -129,6 +129,21 @@ let resolve_scheme typ =
 
 let rec resolve_context ctxt list =
   Context.map (fun typ -> TI.resolve typ list) ctxt
+  
+let rec checkeq_constraints lt rt list =
+  let open OT in
+  match lt, rt with
+  | Var n, Var m -> if n = m then (true, list) else (true, mark_one lt rt list)
+  | Var _, _ -> (true, mark_one rt lt list)
+  | _, Var _ -> (true, mark_one lt rt list)
+  | Scheme _, _ | _, Scheme _ ->
+    checkeq_constraints
+      (resolve_scheme lt) (resolve_scheme rt) list
+  | Arrow (ls, ld), Arrow (rs, rd) ->
+    let (source_eq, sc) = checkeq_constraints ls rs list in
+    let (dest_eq, dc) = checkeq_constraints ld rd sc in
+    (source_eq && dest_eq, dc)
+  | _, _ -> if lt = rt then (true, list) else (false, list)
 
 (* Traverses the tree to check type correctness *)
 let rec type_check =
@@ -220,17 +235,10 @@ let rec type_check =
     let resolved_type = TI.resolve init_typ temp_uc in
     let resolved_ctxt = resolve_context context temp_uc in
     let (init_type, nc) = match typ_note with
-    | Some type_note ->
-      begin match resolved_type with
-      | Var _ ->
-        let new_constraint = mark_one type_note resolved_type temp_uc in
-        (type_note, new_constraint)
-      | Arrow _ ->
-        assert false (* TODO: Make a recursive function that collects constraints when needed and checks equality.*)
-      | Scheme _ ->
-        assert false (* TODO: First would need to add the feature to have explicit type notations for polytypes, and then deal with constraint collection*)
-      | _ -> if type_note = resolved_type then (type_note,  temp_uc) else raise @@ TypeMismatch "Type note unmatches init values type"
-      end
+    | Some type_note -> (* Based on belief that type annotations cannot be a polytype *)
+      let (eq, ec) = checkeq_constraints type_note resolved_type temp_uc in
+      if eq then (type_note, ec) (*Currently seems that shoving in type_note instead of init_type "might" be critical *)
+      else raise @@ TypeMismatch "Type annotation and init value type mimsatch"
     | None -> 
       let free_typ_list = get_free_typ resolved_type in
       let free_ctxt_list = get_free_ctxt resolved_ctxt in
@@ -330,13 +338,10 @@ let rec type_check =
       type_check fb context tc
     in
 
-    if tb_type = fb_type then (Check (tb_type, IfCheck (cond_tree, tb_tree, fb_tree)), fc)
-    else 
-      let branch_constraint = match tb_type, fb_type with
-        | Var _ as unknown, target_typ | target_typ, (Var _ as unknown) -> mark_one target_typ unknown fc 
-        | _, _ -> raise @@ TypeMismatch "If's both branch should have same types"
-      in
-      (Check (tb_type, IfCheck (cond_tree, tb_tree, fb_tree)), branch_constraint)
+    let (eq, ec) = checkeq_constraints tb_type fb_type fc in
+    if eq then (Check (tb_type, IfCheck (cond_tree, tb_tree, fb_tree)), ec)
+    else raise @@ TypeMismatch "If's both branch should have same types"
+
   | Print exp ->
     let (Check (_, exp_tree), ec) = type_check exp context constraints in
     (Check (OT.Int, PrintCheck (exp_tree)), ec)

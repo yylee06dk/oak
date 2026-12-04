@@ -54,14 +54,11 @@ let rec unify con list =
   let Equality (ltyp, rtyp) = con in
   let lt = resolve ltyp list
   and rt = resolve rtyp list in
+  if lt = rt then list else
   match lt, rt with
   | OT.Var _, _ -> 
-    if occurs lt rt then raise @@ InferError "Occur Error: recursive use of type"
-    else 
-      begin match lt with 
-      | OT.Var _ -> Equality (lt, rt) :: list
-      | _ -> assert false
-      end
+    if occurs lt rt then raise @@ InferError ("Occur Error: recursive use of type" ^ " / " ^ OT.show lt ^ " / " ^ OT.show rt)
+    else if lt <> rt then Equality (lt, rt) :: list else list
   | _, (OT.Var _) -> unify (Equality (rt, lt)) list
   | OT.Arrow (lsrc, ldst), OT.Arrow (rsrc, rdst) ->
     let temp_list = if lsrc <> rsrc then unify (Equality (lsrc, rsrc)) list else list in
@@ -74,7 +71,15 @@ let rec unify con list =
     
 let unify_list constraint_list =
   List.fold_left (fun dict con ->
+    Format.printf "@[<v 2>dict: {";
+    List.iter (fun (Equality (src, dst)) ->
+      Format.printf "@,@[<hov 2>%a ->@ %a@]" OT.pp src OT.pp dst)
+      dict;
+    Format.printf "@;<0 -2>}@]@.";
+    let Equality (left, right) = con in
+    Format.printf "@[<hov 2>con: %a =@ %a@]@." OT.pp left OT.pp right;
     unify con dict
+    |> fun x -> print_constraints "mid " x ; x
     ) [] (List.rev constraint_list)
   
 let type_infer constraint_list target_type =
