@@ -25,6 +25,9 @@ let digits =
 
 let spaces =
   skip_while (function ' ' | '\n' | '\t' | '\r' -> true | _ -> false)
+  
+let space1 =
+  satisfy (function ' ' | '\n' | '\t' | '\r' -> true | _ -> false) *> spaces *> return ()
 
 let parse_int =
   digits >>| fun s -> Utt.Literal (OV.Int (int_of_string s))
@@ -34,7 +37,7 @@ let parse_float =
   >>| fun s -> Utt.Literal (OV.Float (float_of_string s))
   
 let parse_bool =
-  string "true" <|> string "false"
+  string "true" <|> string "false" <* space1
   >>| fun s -> Utt.Literal (OV.Bool (bool_of_string s))
   
 let parse_char =
@@ -55,7 +58,7 @@ let parse_ident =
     satisfy ident_start *> skip_while ident_continue
   ) >>= fun name ->
     match name with
-    | "let" | "fun" | "in" | "true" | "false" | "and" | "or" | "if" | "then" | "else" | "print"
+    | "let" | "fun" | "in" | "true" | "false" | "and" | "or" | "if" | "then" | "else" | "print" | "rec"
     -> fail ""
     | _ -> return @@ Utt.Identifier name
 
@@ -86,17 +89,15 @@ let parse_type =
     in
     spaces *> arrow_type <* spaces
   )
-  
-let lift_some = lift (fun x -> Some x)
 
+let parse_typenote_opt =
+  spaces *> char ':' *> spaces *> parse_type <* char ')' >>| Option.some
+    <|> spaces *> char ')' *> return None
+  
 let arg_pair =
-  let parse_type_opt =
-    trace "DEBUG" @@ char ':' *> spaces *> parse_type <* spaces <* char ')' >>| Option.some
-  in
   lift2 Pair.make
-  (spaces *> char '(' *> parse_ident <* spaces)
-  ((option None parse_type_opt) >>= function
-    | None -> char ')' *> return None | Some x -> return (Some x))
+  (spaces *> char '(' *> parse_ident)
+  parse_typenote_opt
 
 let term_operator =
   spaces *> choice 
@@ -124,57 +125,53 @@ let comparison_operator =
       string ">=" *> return Op.Geq;
       char '>' *> return Op.Great; ]
     
-let chain_left operand operator =
-  let chain =
-    many @@ lift2 Pair.make operator (spaces *> operand)
-  in
-  let build =
-    List.fold_left (fun left (op, right) -> Utt.BinOp (left, op, right)) 
-  in
-  operand >>= fun left ->
-  chain >>= fun rights ->
-  return @@ build left rights 
-  
+let chain_left default builder elm mid =
+  let chain = many @@ lift2 Pair.make mid (spaces *> elm) in
+  elm >>= fun left ->
+  chain >>= fun list ->
+  if List.length list == 0 then return @@ default left
+  else return @@ List.fold_left builder left list
     
 let parse_expr =
   fix (fun expr ->
     let group = char '(' *> expr <* char ')' in
     let atom = trace "atom" @@ group <|> parse_literal in
     let app =
-      let build_appchain params = 
-        if List.length params == 1 then List.hd params
-        else
-          List.fold_left (fun f param -> Utt.App (f, param))
-            (List.hd params) (List.tl params)
-      in
       trace "app" @@
-        lift build_appchain
-        (many1 @@ spaces *> atom)
+      chain_left
+        (fun x -> x)
+        (fun l (_, r) -> Utt.App (l, r))
+        atom
+        space1
     in
     let print_expr =
       trace "print" @@
         lift (fun exp -> Utt.Print exp)
-        (string "print" *> spaces *> atom)
+        (string "print" *> space1 *> atom)
     in
     let factor = 
-      trace "factor" @@ chain_left (print_expr <|> app) factor_operator
+      trace "factor" @@
+      chain_left 
+        (fun x -> x)
+        (fun l (op, r) -> Utt.BinOp (l, op, r)) 
+        (print_expr <|> app) 
+        factor_operator
     in
     let term =
-      trace "term" @@ chain_left factor term_operator
-    in
-    let logic_and =
-      trace "and" @@ chain_left term (spaces *> string "and" *> return Op.And)
-    in
-    let logic_or =
-      trace "or" @@ chain_left logic_and (spaces *> string "or" *> return Op.Or)
+      trace "term" @@
+      chain_left 
+        (fun x -> x)
+        (fun l (op, r) -> Utt.BinOp (l, op, r)) 
+        factor 
+        term_operator
     in
     let comparison =
       trace "comp" @@
-        lift3 (fun left op right -> Utt.BinOp (left, op, right))
-        (spaces *> logic_or)
+        lift3 (fun l op r -> Utt.BinOp (l, op, r))
+        (spaces *> term)
         comparison_operator
-        (spaces *> logic_or)
-      <|> spaces *> logic_or
+        (spaces *> term)
+      <|> spaces *> term
     in
     let equality =
       trace "eq" @@
@@ -184,24 +181,41 @@ let parse_expr =
         (spaces *> comparison)
       <|> spaces *> comparison
     in
+    let logic_and =
+      trace "and" @@ 
+      chain_left 
+        (fun x -> x)
+        (fun l (op, r) -> Utt.BinOp (l, op, r)) 
+        equality 
+        (spaces *> string "and" *> return Op.And)
+    in
+    let logic_or =
+      trace "or" @@
+      chain_left 
+        (fun x -> x)
+        (fun l (op, r) -> Utt.BinOp (l, op, r)) 
+        logic_and
+        (spaces *> string "or" *> return Op.Or)
+    in
     let let_expr =
       trace "let_expr" @@ 
-      lift4 (fun name type_note value scope -> Utt.VarDecl (name, type_note, value, scope)) 
-        (string "let" *> spaces *> parse_ident <* spaces)
-        ((char ':' *> spaces *> parse_type <* spaces >>| Option.some) 
+      lift4 (fun var_name var_type init_value scope -> Utt.VarDecl (var_name, var_type, init_value, scope)) 
+        (string "let" *> space1 *> parse_ident <* spaces)
+        (char ':' *> spaces *> parse_type <* spaces >>| Option.some
           <|> spaces *> return Option.none)
         (char '=' *> expr <* string "in")
         (expr)
-      <|>
+    in
+    let rec_fun =
+      trace "rec_fun" @@
       (lift4 (fun name arg_pair dest_type body scope -> Utt.RecFunc (name, arg_pair, dest_type, body, scope))
-        (string "let rec" *> spaces *> parse_ident)
+        (string "let rec" *> space1 *> parse_ident)
         arg_pair
-        (spaces *> option None (lift_some (char ':' *> spaces *> parse_type)))
+        (spaces *> option None (lift Option.some (char ':' *> spaces *> parse_type)))
         (spaces *> char '=' *> expr)
         <*> (spaces *> string "in" *> expr))
     in
     let fun_expr =
-      (* Chaining process - can it be abstracted? *)
       let build_func arg_chain body =
         let starter = arg_chain |> List.rev |> List.hd
         and leftover = arg_chain |> List.rev |> List.tl |> List.rev in
@@ -209,7 +223,6 @@ let parse_expr =
         List.fold_right (fun arg_pair func -> Utt.AnonFunc (arg_pair, func))
           leftover (Utt.AnonFunc (starter, body)) 
       in
-      
       trace "func" @@
         lift2 build_func
         (string "fun" *> many1 arg_pair <* spaces)
@@ -222,5 +235,5 @@ let parse_expr =
         (string "then" *> spaces *> expr)
         (string "else" *> spaces *> expr)
     in
-    let entry_point = let_expr <|> fun_expr <|> if_expr <|> equality in
+    let entry_point = let_expr <|> rec_fun <|> fun_expr <|> if_expr <|> logic_or in
     spaces *> entry_point <* spaces)
