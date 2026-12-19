@@ -58,12 +58,12 @@ let generate_type_mismatch op =
   TypeMismatch errmsg
 
 let mark_one typ ltype constraints =
-  if typ = ltype then constraints else TI.Equality (ltype, typ) :: constraints
+  if typ = ltype then constraints else TI.add_constraint ltype typ constraints
   
 let mark_two typ ltype rtype constraints =
-  let temp_con = if typ = ltype then constraints else TI.Equality (ltype, typ) :: constraints in
-  if typ = rtype then constraints
-  else TI.Equality (rtype, typ) :: temp_con
+  let temp_con = if typ = ltype then constraints else TI.add_constraint ltype typ constraints in
+  if typ = rtype then temp_con
+  else TI.add_constraint rtype typ temp_con
 
 let get_free_typ typ =
   let rec helper target_typ bdd free = 
@@ -92,25 +92,6 @@ let get_free_ctxt context =
     nondup_append free_list list
   ) context []
 
-let fresh_scheme typ =
-  let rec helper target_typ change_list =
-    match target_typ with
-    | OT.Scheme (old_num, atyp) ->
-      let new_num = (function OT.Var n -> n | _ -> assert false) @@ OT.gen_var () in
-      let new_cl = (old_num, new_num) :: change_list in
-
-      OT.Scheme (new_num, helper atyp new_cl)
-    | OT.Var n -> 
-      begin match List.assoc_opt n change_list with
-      | Some x -> OT.Var x
-      | None -> target_typ
-      end
-    | OT.Arrow (s,d) ->
-      OT.Arrow (helper s change_list, helper d change_list)
-    | _ -> target_typ
-  in
-  helper typ []
-  
 let resolve_scheme typ =
   let rec helper typ list = 
     match typ with
@@ -149,7 +130,7 @@ let rec checkeq_constraints lt rt list =
 let rec type_check =
   fun utt context constraints -> let open Utt in
   match utt with
-  | Literal v ->
+  | Literal v -> (* This node is the ONLY leaf in this tree. And it will never return a scheme type *)
     OV.(match v with
     | Int n -> (Check (OT.Int, Tt.Literal v), constraints)
     | Float n -> (Check (OT.Float, Tt.Literal v), constraints)
@@ -178,7 +159,7 @@ let rec type_check =
           (res, mark_one OT.Bool typ rc)
         | OT.Var _, OT.Var _ ->
           (res, mark_two OT.Bool ltype rtype rc)
-        | _, _-> 
+        | _, _->
           raise @@ generate_type_mismatch op)
     | Op.PlusInt | Op.MinusInt | Op.MultInt | Op.DivInt ->
       let res = Check (OT.Int, Tt.BinOpInt (ltree, op, rtree)) in
@@ -301,25 +282,27 @@ let rec type_check =
     let func_type = OT.Arrow (arg_type, body_type) in
     (Check (func_type, Tt.AnonFuncCheck (arg_name, body_tree)), bc)
   | App (f, param) ->
+      (*
+      The whole logic in this branch is that we type_check function and param.
+      Then, with the advantage that we know function will be of arrow type, we force it and collect constraints.
+      
+      *)
     let (Check (func_type, func_tree), fc) =
       type_check f context constraints
     in
     let (Check (param_type, param_tree), pc) =
       type_check param context fc
     in
-    let rec get_dest_type ftyp ptyp acc =
-      match ftyp with
+    let (new_constraint, res_type) = 
+      match func_type with
       | OT.Var _ -> 
         let dtyp = OT.gen_var () in
-        (mark_one (OT.Arrow (ptyp, dtyp)) ftyp acc, dtyp)
+        (mark_one (OT.Arrow (param_type, dtyp)) func_type pc, dtyp)
       | OT.Arrow (src, dst) ->
-        (mark_one src ptyp acc, dst)
-      | OT.Scheme (n, atyp) ->
-        let resolve_typ = resolve_scheme ftyp in (* Instantiation! *)
-        get_dest_type resolve_typ ptyp acc
+        (mark_one src param_type pc, dst)
+      | OT.Scheme (n, atyp) -> assert false
       | _ -> raise (TypeMismatch "Function type mismatch")
     in
-    let (new_constraint, res_type) = get_dest_type func_type param_type pc in
     (Check (res_type, Tt.AppCheck (func_tree, param_tree)), new_constraint)
   | If (cond, tb, fb) ->
     let (Check (cond_type, cond_tree), cc) =

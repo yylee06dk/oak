@@ -19,7 +19,7 @@ let run_line line =
   | Result.Ok utt ->
     TC.(match type_check (tee print_utt utt) TC.Context.empty [] with
     | (Check (res_typ, tree), constraints) ->
-      let res_type = TI.type_infer constraints res_typ in
+      let res_type = TI.type_infer res_typ constraints in
       print_string "Type: ";
       print_endline (OT.show res_type);
       (*print_tt tree;*)

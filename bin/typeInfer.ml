@@ -16,6 +16,10 @@ let rec find_opt_srceq target list =
   List.find_opt (fun cur ->
     let Equality (src, dst) = cur in
     src = target) list
+    
+let add_constraint ltyp rtyp list =
+  if ltyp = rtyp then list
+  else Equality (ltyp, rtyp) :: list
  
 let rec occurs lt rt =
   match lt, rt with
@@ -28,7 +32,6 @@ let rec occurs lt rt =
     false
   | OT.Var n, OT.Var m -> if n = m then true else false
   | _, _ -> failwith "Wrong usage of [occurs] function"
-
 
 let rec resolve typ list =
   match typ with
@@ -71,6 +74,7 @@ let rec unify con list =
     
 let unify_list constraint_list =
   List.fold_left (fun dict con ->
+    (*
     Format.printf "@[<v 2>dict: {";
     List.iter (fun (Equality (src, dst)) ->
       Format.printf "@,@[<hov 2>%a ->@ %a@]" OT.pp src OT.pp dst)
@@ -78,12 +82,11 @@ let unify_list constraint_list =
     Format.printf "@;<0 -2>}@]@.";
     let Equality (left, right) = con in
     Format.printf "@[<hov 2>con: %a =@ %a@]@." OT.pp left OT.pp right;
+    *)
     unify con dict
     |> fun x -> print_constraints "mid " x ; x
     ) [] (List.rev constraint_list)
   
-let type_infer constraint_list target_type =
-  print_constraints "HI" constraint_list;
-  let refined_list = unify_list constraint_list in
-  print_endline "refined_list: "; print_constraints "infer" refined_list;
-  resolve target_type refined_list
+let type_infer target_type constraint_list =
+  unify_list constraint_list
+  |> resolve target_type
